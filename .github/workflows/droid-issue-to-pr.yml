@@ -8,9 +8,7 @@ permissions: {}
 
 jobs:
   droid-issue-to-pr:
-    if: |
-      contains(github.event.issue.body, '@droid') ||
-      contains(github.event.issue.title, '@droid')
+    if: contains(github.event.issue.body, '@droid')
     runs-on: ubuntu-latest
     permissions:
       contents: write
