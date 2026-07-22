@@ -101,6 +101,35 @@ def test_simple_allocation_tracking(allocator_func, allocator_type, tmp_path):
     assert len(frees) >= 1
 
 
+def test_simple_allocation_tracking_without_mmap(tmp_path, monkeypatch):
+    # GIVEN
+    monkeypatch.setenv("MEMRAY_NO_MMAP", "1")
+    allocator = MemoryAllocator()
+    output = tmp_path / "test.bin"
+
+    # WHEN
+    with Tracker(output):
+        allocator.malloc(ALLOC_SIZE)
+        allocator.free()
+
+    # THEN
+    allocations = list(FileReader(output).get_allocation_records())
+    allocs = [
+        event
+        for event in allocations
+        if event.size == ALLOC_SIZE and event.allocator == AllocatorType.MALLOC
+    ]
+    assert len(allocs) == 1
+    (alloc,) = allocs
+
+    frees = [
+        event
+        for event in allocations
+        if event.address == alloc.address and event.allocator == AllocatorType.FREE
+    ]
+    assert len(frees) >= 1
+
+
 def test_simple_cpp_allocation_tracking(tmp_path):
     # GIVEN
     output = tmp_path / "test.bin"

@@ -8,6 +8,8 @@ import sysconfig
 import textwrap
 from unittest.mock import ANY
 
+import pytest
+
 from memray import AllocatorType
 from memray import FileFormat
 from memray import FileReader
@@ -74,6 +76,12 @@ def sort_runs_of_same_record_type(records):
     for _, group in itertools.groupby(records, lambda line: line.split(" ", 1)[0]):
         sorted_records.extend(sorted(group))
     return sorted_records
+
+
+@pytest.fixture
+def force_no_mmap(monkeypatch):
+    """Force the FileSink to use the slower write() based capture path."""
+    monkeypatch.setenv("MEMRAY_NO_MMAP", "1")
 
 
 def test_write_basic_records(tmp_path):
@@ -422,3 +430,60 @@ def test_write_object_tracking_records_aggregated(tmp_path):
     )
 
     assert records == expected_records
+
+
+def _write_sample_records(output_file):
+    writer = RecordWriterTestHarness(
+        str(output_file),
+        native_traces=True,
+        trace_python_allocators=True,
+        file_format=FileFormat.ALL_ALLOCATIONS,
+        main_tid=10,
+        skipped_frames=15,
+    )
+
+    assert writer.write_memory_record(1757101101880, 1024)
+    assert writer.write_thread_record(1, "MainThread")
+    assert writer.write_code_object(1, "a", "a.py", b"", 1)
+    assert writer.write_frame_push(1, 1, 12, True)
+    assert writer.write_allocation_record(1, 0x1000, 1024, AllocatorType.MALLOC, 1)
+    assert writer.write_trailer()
+
+
+def test_write_records_without_mmap_matches_mmap(tmp_path, force_no_mmap):
+    """The write() fallback path must produce the same logical output as mmap."""
+    # GIVEN
+    no_mmap_file = tmp_path / "no_mmap.memray"
+
+    # WHEN
+    _write_sample_records(no_mmap_file)
+
+    # THEN
+    no_mmap_header, no_mmap_records = parse_capture_file(no_mmap_file)
+
+    expected_parse_output = """
+        MEMORY_RECORD time=1757101101880 memory=1024
+        CONTEXT_SWITCH tid=1
+        THREAD MainThread
+        CODE_OBJECT code_id=1 function_name=a filename=a.py firstlineno=1 linetable_size=0
+        FRAME_PUSH code_object_id=1 instruction_offset=12 is_entry_frame=1
+        ALLOCATION address=0x1000 size=1024 allocator=malloc native_frame_id=1
+        TRAILER
+    """
+    expected_records = textwrap.dedent(expected_parse_output).strip().splitlines()
+    assert no_mmap_records == expected_records
+
+
+def test_write_records_without_mmap_is_readable(tmp_path, force_no_mmap):
+    """A capture written via the write() fallback path can be read back."""
+    # GIVEN
+    output_file = tmp_path / "no_mmap.memray"
+
+    # WHEN
+    _write_sample_records(output_file)
+
+    # THEN
+    with FileReader(output_file) as reader:
+        allocations = list(reader.get_allocation_records())
+
+    assert [(alloc.address, alloc.size) for alloc in allocations] == [(0x1000, 1024)]
