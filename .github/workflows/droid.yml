@@ -13,9 +13,9 @@ on:
 jobs:
   droid:
     if: |
-      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@droid')) ||
-      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@droid')) ||
-      (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@droid')) ||
+      (github.event_name == 'issue_comment' && contains(github.event.comment.body, '@droid') && !contains(github.event.comment.body, '@droid revise')) ||
+      (github.event_name == 'pull_request_review_comment' && contains(github.event.comment.body, '@droid') && !contains(github.event.comment.body, '@droid revise')) ||
+      (github.event_name == 'pull_request_review' && contains(github.event.review.body, '@droid') && !contains(github.event.review.body, '@droid revise')) ||
       (github.event_name == 'pull_request' && (contains(github.event.pull_request.body, '@droid') || contains(github.event.pull_request.title, '@droid')))
     runs-on: ubuntu-latest
     permissions:
