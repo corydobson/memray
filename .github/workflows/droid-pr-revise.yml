@@ -1,0 +1,89 @@
+name: Droid PR Revise
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_review_comment:
+    types: [created]
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+jobs:
+  revise:
+    if: >
+      (
+        github.event_name == 'issue_comment' &&
+        github.event.issue.pull_request &&
+        contains(github.event.comment.body, '@droid revise') &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+      ) ||
+      (
+        github.event_name == 'pull_request_review_comment' &&
+        contains(github.event.comment.body, '@droid revise') &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.comment.author_association)
+      ) ||
+      (
+        github.event_name == 'pull_request_review' &&
+        contains(github.event.review.body, '@droid revise') &&
+        contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.review.author_association)
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          fetch-depth: 0
+
+      - name: Set up the Droid CLI
+        run: |
+          curl -fsSL https://app.factory.ai/cli | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Check out the PR branch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: gh pr checkout "$PR_NUMBER"
+
+      - name: Apply the requested changes
+        env:
+          FACTORY_API_KEY: ${{ secrets.FACTORY_API_KEY }}
+          FEEDBACK: ${{ github.event.comment.body || github.event.review.body }}
+        run: |
+          printf '%s\n' "$FEEDBACK" > /tmp/feedback.md
+
+          droid exec --auto high "$(cat <<'PROMPT'
+          A reviewer left feedback on the current pull request branch. Their comment is
+          saved in the file /tmp/feedback.md (it contains an "@droid revise" trigger
+          phrase that you can ignore).
+
+          Apply the requested changes to the code on the current branch:
+          - Follow the conventions documented in AGENTS.md and CONTRIBUTING.md if present.
+          - Make focused, production-quality changes that fully address the feedback.
+          - Run relevant builds/tests where practical to validate your work.
+          - Do NOT create commits, do NOT push. Leave all changes in the working tree;
+            the workflow handles git.
+          PROMPT
+          )"
+
+      - name: Commit and push to the PR branch
+        env:
+          PR_NUMBER: ${{ github.event.issue.number || github.event.pull_request.number }}
+        run: |
+          if [ -z "$(git status --porcelain)" ]; then
+            echo "Droid produced no changes from the feedback; nothing to push."
+            exit 0
+          fi
+
+          git config user.name "factory-droid[bot]"
+          git config user.email "138933559+factory-droid[bot]@users.noreply.github.com"
+          git add -A
+          git commit -s -m "fix: apply review feedback on PR #${PR_NUMBER}
+
+          Co-authored-by: factory-droid[bot] <138933559+factory-droid[bot]@users.noreply.github.com>"
+          git push
