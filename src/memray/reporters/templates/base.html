@@ -7,12 +7,30 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>memray - {{ title }}</title>
 
+  <script type="text/javascript">
+    // Apply the saved (or system-preferred) theme before the body renders to
+    // avoid a flash of the wrong theme.
+    (function () {
+      try {
+        var stored = window.localStorage.getItem("memray-theme");
+        var prefersDark =
+          window.matchMedia &&
+          window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var theme = stored || (prefersDark ? "dark" : "light");
+        document.documentElement.setAttribute("data-theme", theme);
+      } catch (e) {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    })();
+  </script>
+
   {%- block styles -%}
   {% if no_web %}
   <style>{% include "assets/vendor/bootstrap.min.css" %}</style>
   {% else %}
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.0/dist/css/bootstrap.min.css">
   {% endif %}
+  <style>{% include "assets/theme.css" %}</style>
   {%- endblock styles -%}
 </head>
 
@@ -44,6 +62,22 @@
       <div class="btn-toolbar">
         {% block topbar_buttons %}
         {% endblock topbar_buttons %}
+        <button type="button" id="themeToggle" class="btn btn-outline-light mr-3" data-toggle="tooltip"
+                data-placement="bottom" title="Toggle light/dark theme" aria-label="Toggle light/dark theme">
+          <span class="theme-icon theme-icon-moon" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+            </svg>
+          </span>
+          <span class="theme-icon theme-icon-sun" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="5"/>
+              <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/>
+            </svg>
+          </span>
+        </button>
         <button type="button" class="btn btn-outline-light mr-3" data-toggle="modal" data-target="#statsModal">Stats</button>
         <button type="button" class="btn btn-outline-light mr-3" data-toggle="modal" data-target="#helpModal">Help</button>
       </div>
@@ -165,6 +199,26 @@
     const memory_records = {{ memory_records|tojson }};
     const inverted = {{ inverted|tojson }};
     const temporal = packed_data.intervals != null;
+  </script>
+  <script type="text/javascript">
+    // Wire up the light/dark theme toggle button.
+    (function () {
+      var toggle = document.getElementById("themeToggle");
+      if (!toggle) {
+        return;
+      }
+      toggle.addEventListener("click", function () {
+        var current =
+          document.documentElement.getAttribute("data-theme") === "dark"
+            ? "dark"
+            : "light";
+        var next = current === "dark" ? "light" : "dark";
+        document.documentElement.setAttribute("data-theme", next);
+        try {
+          window.localStorage.setItem("memray-theme", next);
+        } catch (e) {}
+      });
+    })();
   </script>
   {% endblock scripts %}
 </body>

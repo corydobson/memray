@@ -1,0 +1,97 @@
+/* Light/dark theme toggle for the HTML reports.
+   The light theme is the Bootstrap default; everything below only applies
+   when the <html> element carries data-theme="dark". */
+
+/* Theme toggle button icons */
+#themeToggle .theme-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+#themeToggle .theme-icon-sun {
+  display: none;
+}
+[data-theme="dark"] #themeToggle .theme-icon-moon {
+  display: none;
+}
+[data-theme="dark"] #themeToggle .theme-icon-sun {
+  display: inline-flex;
+}
+
+/* Page surface */
+[data-theme="dark"] body {
+  background-color: #1b1c1f;
+  color: #e6e6e6;
+}
+[data-theme="dark"] .bg-light {
+  background-color: #1b1c1f !important;
+  color: #e6e6e6;
+}
+[data-theme="dark"] a:not(.btn):not(.navbar-brand):not(.dropdown-item) {
+  color: #6cb6ff;
+}
+[data-theme="dark"] code {
+  color: #e685b5;
+}
+
+/* Modals */
+[data-theme="dark"] .modal-content {
+  background-color: #26282c;
+  color: #e6e6e6;
+}
+[data-theme="dark"] .modal-header,
+[data-theme="dark"] .modal-footer {
+  border-color: #3a3d42;
+}
+[data-theme="dark"] .close {
+  color: #e6e6e6;
+  text-shadow: none;
+}
+
+/* Toast (temporal flame graph help) */
+[data-theme="dark"] .toast {
+  background-color: rgba(38, 40, 44, 0.95);
+  color: #e6e6e6;
+}
+[data-theme="dark"] .toast-header {
+  background-color: #26282c;
+  color: #e6e6e6;
+  border-bottom-color: #3a3d42;
+}
+
+/* Form controls that appear on the page body */
+[data-theme="dark"] .form-control {
+  background-color: #26282c;
+  border-color: #3a3d42;
+  color: #e6e6e6;
+}
+[data-theme="dark"] .form-control::placeholder {
+  color: #9aa0a6;
+}
+
+/* Tables and DataTables controls */
+[data-theme="dark"] .table {
+  color: #e6e6e6;
+}
+[data-theme="dark"] .table-striped tbody tr:nth-of-type(odd) {
+  background-color: #232529;
+}
+[data-theme="dark"] .table td,
+[data-theme="dark"] .table th,
+[data-theme="dark"] .table thead th {
+  border-color: #3a3d42;
+}
+[data-theme="dark"] .dataTables_wrapper .dataTables_info,
+[data-theme="dark"] .dataTables_wrapper .dataTables_paginate .paginate_button {
+  color: #e6e6e6 !important;
+}
+[data-theme="dark"] .page-link {
+  background-color: #26282c;
+  border-color: #3a3d42;
+  color: #e6e6e6;
+}
+[data-theme="dark"] .page-item.disabled .page-link {
+  background-color: #26282c;
+  border-color: #3a3d42;
+  color: #6c757d;
+}

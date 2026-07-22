@@ -1,0 +1,3 @@
+Add a light/dark theme toggle to the flame graph and table HTML reports. The
+selected theme is remembered across reports, and the system color-scheme
+preference is used by default.
