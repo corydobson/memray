@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstdlib>
 #include <sstream>
 
 #include <arpa/inet.h>
@@ -62,6 +63,10 @@ removeSuffix(const std::string& s, const std::string& suffix)
 bool
 FileSink::writeAll(const char* data, size_t length)
 {
+    if (!d_useMmap) {
+        return writeAllUnbuffered(data, length);
+    }
+
     // If the file isn't big enough for all this data, grow it.
     size_t maxWritableWithoutGrowing = bytesBeyondBufferNeedle();
     if (maxWritableWithoutGrowing < length) {
@@ -89,6 +94,55 @@ FileSink::writeAll(const char* data, size_t length)
     return true;
 }
 
+bool
+FileSink::writeAllUnbuffered(const char* data, size_t length)
+{
+    while (length) {
+        if (d_bufferNeedle == d_bufferEnd) {
+            if (!flushWriteBuffer()) {
+                return false;
+            }
+        }
+
+        size_t available = d_bufferEnd - d_bufferNeedle;
+        size_t toCopy = std::min(available, length);
+        memcpy(d_bufferNeedle, data, toCopy);
+        d_bufferNeedle += toCopy;
+        data += toCopy;
+        length -= toCopy;
+    }
+    return true;
+}
+
+bool
+FileSink::flushWriteBuffer()
+{
+    const char* data = d_buffer;
+    size_t length = d_bufferNeedle - d_buffer;
+    while (length) {
+        ssize_t rc = ::write(d_fd, data, length);
+        if (rc < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        data += rc;
+        length -= rc;
+    }
+    d_bufferNeedle = d_buffer;
+    return true;
+}
+
+bool
+FileSink::flush()
+{
+    if (d_useMmap) {
+        return true;
+    }
+    return flushWriteBuffer();
+}
+
 FileSink::FileSink(const std::string& file_name, bool overwrite, bool compress)
 : d_filename(file_name)
 , d_fileNameStem(removeSuffix(file_name, "." + std::to_string(::getpid())))
@@ -104,6 +158,65 @@ FileSink::FileSink(const std::string& file_name, bool overwrite, bool compress)
     if (d_fd < 0) {
         throw IoError{"Could not create output file " + file_name + ": " + std::string(strerror(errno))};
     }
+
+    d_useMmap = useMmap();
+    if (!d_useMmap) {
+        // The slower write() based path buffers data in a heap allocated
+        // buffer that is flushed to the file with write() calls.
+        d_buffer = new (std::nothrow) char[BUFFER_SIZE];
+        if (d_buffer == nullptr) {
+            ::close(d_fd);
+            d_fd = -1;
+            throw IoError{"Could not allocate output buffer for " + file_name};
+        }
+        d_bufferNeedle = d_buffer;
+        d_bufferEnd = d_buffer + BUFFER_SIZE;
+    }
+}
+
+bool
+FileSink::useMmap()
+{
+    const char* no_mmap = ::getenv("MEMRAY_NO_MMAP");
+    if (no_mmap != nullptr && no_mmap[0] != '\0' && no_mmap[0] != '0') {
+        LOG(DEBUG) << "MEMRAY_NO_MMAP is set; using the write() based capture path for " << d_filename;
+        return false;
+    }
+
+    // Probe the destination filesystem to make sure it supports the operations
+    // that the fast mmap based path relies on: posix_fallocate and a shared
+    // writable mmap. If either is unsupported, fall back to write().
+    static size_t pagesize = sysconf(_SC_PAGESIZE);
+
+    int rc;
+    do {
+        // posix_fallocate returns an error number instead of setting errno
+        rc = posix_fallocate(d_fd, 0, pagesize);
+    } while (rc == EINTR);
+
+    if (rc != 0) {
+        LOG(WARNING) << "The destination filesystem for " << d_filename
+                     << " does not support the fast capture path (posix_fallocate failed: "
+                     << strerror(rc) << "); falling back to a slower write() based path.";
+        return false;
+    }
+
+    void* addr = mmap(nullptr, pagesize, PROT_WRITE, MAP_SHARED, d_fd, 0);
+    if (addr == MAP_FAILED) {
+        LOG(WARNING) << "The destination filesystem for " << d_filename
+                     << " does not support the fast capture path (mmap failed: " << strerror(errno)
+                     << "); falling back to a slower write() based path.";
+        // Undo the space reserved by the probe above.
+        while (ftruncate(d_fd, 0) != 0 && errno == EINTR) {
+        }
+        return false;
+    }
+
+    // The probe succeeded; undo its side effects so real writing starts fresh.
+    munmap(addr, pagesize);
+    while (ftruncate(d_fd, 0) != 0 && errno == EINTR) {
+    }
+    return true;
 }
 
 bool
@@ -115,6 +228,18 @@ FileSink::seek(off_t offset, int whence)
     if (whence != SEEK_SET && whence != SEEK_END) {
         errno = EINVAL;
         return false;
+    }
+
+    if (!d_useMmap) {
+        // Flush any buffered data before repositioning the file offset so that
+        // subsequent write() calls land where the caller expects them to.
+        if (!flushWriteBuffer()) {
+            return false;
+        }
+        if (::lseek(d_fd, offset, whence) < 0) {
+            return false;
+        }
+        return true;
     }
 
     // Convert offset to an absolute position, if it isn't already
@@ -248,10 +373,18 @@ FileSink::compress() noexcept
 
 FileSink::~FileSink()
 {
-    if (d_buffer) {
-        if (0 != munmap(d_buffer, BUFFER_SIZE)) {
-            LOG(ERROR) << "Failed to unmap output file: " << strerror(errno);
+    if (d_useMmap) {
+        if (d_buffer) {
+            if (0 != munmap(d_buffer, BUFFER_SIZE)) {
+                LOG(ERROR) << "Failed to unmap output file: " << strerror(errno);
+            }
+            d_buffer = d_bufferNeedle = d_bufferEnd = nullptr;
         }
+    } else if (d_buffer) {
+        if (!flushWriteBuffer()) {
+            LOG(ERROR) << "Failed to flush output file: " << strerror(errno);
+        }
+        delete[] d_buffer;
         d_buffer = d_bufferNeedle = d_bufferEnd = nullptr;
     }
     if (d_fd != -1) {

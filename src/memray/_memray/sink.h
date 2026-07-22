@@ -35,6 +35,7 @@ class FileSink : public memray::io::Sink
     bool writeAll(const char* data, size_t length) override;
     bool seek(off_t offset, int whence) override;
     std::unique_ptr<Sink> cloneInChildProcess() override;
+    bool flush() override;
 
   private:
     void compress() noexcept;
@@ -42,10 +43,19 @@ class FileSink : public memray::io::Sink
     bool slideWindow();
     size_t bytesBeyondBufferNeedle();
 
+    // Detect whether posix_fallocate and mmap are usable for the capture file,
+    // honoring the MEMRAY_NO_MMAP override. Falls back to write() if not.
+    bool useMmap();
+
+    // Methods for the write() based fallback path.
+    bool writeAllUnbuffered(const char* data, size_t length);
+    bool flushWriteBuffer();
+
     std::string d_filename;
     std::string d_fileNameStem;
     bool d_compress{1};
     int d_fd{-1};
+    bool d_useMmap{true};
     size_t d_fileSize{0};
     const size_t BUFFER_SIZE{16 * 1024 * 1024};  // 16 MiB
     size_t d_bufferOffset{0};
